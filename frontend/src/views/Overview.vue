@@ -44,9 +44,10 @@ const cards = ref<OverviewResult['cards']>([])
 const moduleRows = ref<OverviewResult['modules']>([])
 
 function refresh() {
-  const payload = loadOverview()
-  cards.value = payload.cards
-  moduleRows.value = payload.modules
+  loadOverview().then((payload) => {
+    cards.value = payload.cards
+    moduleRows.value = payload.modules
+  })
 }
 
 onMounted(refresh)

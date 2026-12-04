@@ -4,6 +4,13 @@
       <div>
         <h2>{{ meta.name }}</h2>
         <p class="page-desc">{{ meta.desc }}</p>
+        <p v-if="migrated" class="reconcile-banner" data-testid="migrated-banner">
+          本模块已迁至 IndexedDB（旧 localStorage 原库保留作核对来源）。
+          <RouterLink to="/handover">前往影像存量交接</RouterLink>
+          <template v-if="pendingReconcile > 0">
+            ｜有 <strong :data-testid="'pending-reconcile-count'">{{ pendingReconcile }}</strong> 笔旧标签迟到写入待裁定，旧写入尚未生效
+          </template>
+        </p>
       </div>
       <div class="page-actions">
         <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
@@ -94,7 +101,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 import {
   createEntry,
@@ -103,10 +110,17 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
+import { isMigratedModule } from '@/data/local-store'
+import {
+  pendingReconcileCount,
+  subscribeStorageChanges,
+} from '@/data/migration'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
+const migrated = isMigratedModule(meta.key)
+const pendingReconcile = ref(0)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
@@ -181,14 +195,39 @@ async function reload() {
   const current = ++requestNumber
   errorMessage.value = ''
   try {
-    const payload = await listEntries(meta.key, filters.value)
+    const [payload, pending] = await Promise.all([
+      listEntries(meta.key, filters.value),
+      migrated ? pendingReconcileCount(meta.key) : Promise.resolve(0),
+    ])
     if (current !== requestNumber) return
     rows.value = payload.items
     total.value = payload.total
+    pendingReconcile.value = pending
   } catch (error) {
     if (current === requestNumber) errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }
 }
 
+const unsubscribe = subscribeStorageChanges(() => {
+  void reload()
+})
+
 onMounted(reload)
+onUnmounted(unsubscribe)
 </script>
+
+<style scoped>
+.reconcile-banner {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  font-size: 12px;
+  color: #92400e;
+}
+.reconcile-banner a {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+</style>

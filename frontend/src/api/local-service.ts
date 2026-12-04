@@ -24,18 +24,18 @@ export function filterRows(rows: EntryRow[], filters: Record<string, string>): E
   )
 }
 
-export function listEntries(key: string, filters: Record<string, string> = {}): PageResult {
-  const matched = filterRows(listRows(key), filters)
+export async function listEntries(key: string, filters: Record<string, string> = {}): Promise<PageResult> {
+  const matched = filterRows(await listRows(key), filters)
   return { items: matched, total: matched.length, page: 1, size: matched.length }
 }
 
-export function createEntry(key: string, values: Record<string, string>): ActionResult {
+export async function createEntry(key: string, values: Record<string, string>): Promise<ActionResult> {
   const meta = moduleMeta(key)
   const missing = domainFor(key).validate(values)
   if (missing.length) {
     return { ok: false, message: `缺少必填字段：${missing.join('、')}` }
   }
-  const rows = listRows(key)
+  const rows = await listRows(key)
   const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
   const entry: EntryRow = {
     id,
@@ -44,17 +44,17 @@ export function createEntry(key: string, values: Record<string, string>): Action
     pending: true,
     abnormal: false,
   }
-  saveRows(key, [...rows, entry])
+  await saveRows(key, [...rows, entry])
   return { ok: true, message: `${meta.entity}已登记` }
 }
 
-export function runAction(key: string, id: number, action: string): ActionResult {
+export async function runAction(key: string, id: number, action: string): Promise<ActionResult> {
   const meta = moduleMeta(key)
   const target = domainFor(key).actionTarget(action)
   if (!target) {
     return { ok: false, message: `${meta.entity}没有登记「${action}」这个动作` }
   }
-  const rows = listRows(key)
+  const rows = await listRows(key)
   const index = rows.findIndex((row) => Number(row.id) === id)
   if (index < 0) {
     return { ok: false, message: `没有找到编号为 ${id} 的${meta.entity}` }
@@ -62,7 +62,8 @@ export function runAction(key: string, id: number, action: string): ActionResult
   const hold = meta.hold
   if (hold && action === hold.action) {
     const link = rows[index][hold.match_field]
-    if (!link || listRows(hold.source).some(row => row[hold.match_field] === link && row.status === hold.source_status)) {
+    const sourceRows = await listRows(hold.source)
+    if (!link || sourceRows.some(row => row[hold.match_field] === link && row.status === hold.source_status)) {
       return { ok: false, message: hold.message }
     }
   }
@@ -75,12 +76,12 @@ export function runAction(key: string, id: number, action: string): ActionResult
   }
   const next = [...rows]
   next[index] = updated
-  saveRows(key, next)
+  await saveRows(key, next)
   return { ok: true, message: `${meta.entity}已${action}，当前状态「${target}」` }
 }
 
-export function resetModule(key: string): PageResult {
-  resetRows(key)
+export async function resetModule(key: string): Promise<PageResult> {
+  await resetRows(key)
   return listEntries(key)
 }
 
@@ -90,21 +91,21 @@ function csvCell(value: unknown): string {
   return `"${text.replace(/"/g, '""')}"`
 }
 
-export function exportEntries(
+export async function exportEntries(
   key: string,
   filters: Record<string, string> = {},
-): { filename: string; content: string } {
+): Promise<{ filename: string; content: string }> {
   const meta = moduleMeta(key)
   const header = ['id', ...meta.fields, 'status']
   const lines = [header.map(csvCell).join(',')]
-  for (const row of filterRows(listRows(key), filters)) {
+  for (const row of filterRows(await listRows(key), filters)) {
     lines.push([row.id, ...meta.fields.map((field) => row[field] ?? ''), row.status].map(csvCell).join(','))
   }
-  return { filename: `${meta.key}.csv`, content: `\uFEFF${lines.join('\n')}` }
+  return { filename: `${meta.key}.csv`, content: `﻿${lines.join('\n')}` }
 }
 
-export function downloadEntries(key: string, filters: Record<string, string> = {}): void {
-  const { filename, content } = exportEntries(key, filters)
+export async function downloadEntries(key: string, filters: Record<string, string> = {}): Promise<void> {
+  const { filename, content } = await exportEntries(key, filters)
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -116,8 +117,8 @@ export function downloadEntries(key: string, filters: Record<string, string> = {
   URL.revokeObjectURL(url)
 }
 
-export function loadOverview(): OverviewResult {
-  const rows = allRows()
+export async function loadOverview(): Promise<OverviewResult> {
+  const rows = await allRows()
   const modules = [...MODULE_BY_KEY.values()].map((meta) => {
     const entries = rows[meta.key] ?? []
     return {

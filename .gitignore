@@ -92,6 +92,9 @@ desktop.ini
 *.pid
 *.seed
 
+# ===== 验证套件构建产物 =====
+frontend/tests/.build/
+
 # BEGIN LOCAL BUILD EXCLUSIONS
 **/.git/**
 **/.hg/**
